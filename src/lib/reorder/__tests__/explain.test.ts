@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calculateReorder, type IncomingLine, type ReorderInput } from "../engine";
-import { balanceWarning, explanation, lineLabel, orderHeadline } from "../explain";
+import { balanceWarning, explanation, lineLabel, orderHeadline, workingSteps } from "../explain";
 
 // Sentences marked "exact" are worded as the stories give them. Sentences
 // marked "proposed" cover cases where a story names the figures to mention
@@ -140,6 +140,45 @@ describe("S-8: the plain-language explanation", () => {
     expect(explain(baseCase({ stockOnHand: 209 }))).toEqual(
       expect.stringMatching(/in time, which is exactly what you need\. No order needed\.$/),
     );
+  });
+});
+
+describe("S-8: the working steps", () => {
+  const steps = (input: ReorderInput) => workingSteps(input, calculateReorder(input));
+
+  it("S-8: the Base case shows the eight steps in order with their figures", () => {
+    expect(steps(baseCase())).toEqual([
+      { label: "Protection period", value: "17 days" },
+      { label: "Expected sales over the protection period", value: "204" },
+      { label: "Target stock level", value: "264" },
+      { label: "Available stock", value: "115" },
+      { label: "Incoming stock counted", value: "80" },
+      { label: "Inventory position", value: "195" },
+      { label: "Shortfall", value: "69" },
+      { label: "Recommended order", value: "72 units (6 cartons of 12)" },
+    ]);
+  });
+
+  it("S-2: when no order is needed the shortfall step shows the surplus of 91 and the order is 0", () => {
+    const result = steps(baseCase({ stockOnHand: 300 }));
+    expect(result[6]).toEqual({ label: "Surplus", value: "91" });
+    expect(result[7]).toEqual({ label: "Recommended order", value: "0 units" });
+  });
+
+  it("S-2: a shortfall of exactly 0 shows a surplus of 0", () => {
+    expect(steps(baseCase({ stockOnHand: 209 }))[6]).toEqual({ label: "Surplus", value: "0" });
+  });
+
+  it("S-12: small figures are shown exactly: target and shortfall 0.01, order 1 unit", () => {
+    const result = steps(freshPage({ dailySalesThousandths: 1, leadTimeDays: 10 }));
+    expect(result[2]).toEqual({ label: "Target stock level", value: "0.01" });
+    expect(result[6]).toEqual({ label: "Shortfall", value: "0.01" });
+    expect(result[7]).toEqual({ label: "Recommended order", value: "1 unit" });
+  });
+
+  it("S-4: negative available stock is shown as entered", () => {
+    const input = baseCase({ stockOnHand: 10, reserved: 8, unsellable: 5 });
+    expect(steps(input)[3]).toEqual({ label: "Available stock", value: "-3" });
   });
 });
 

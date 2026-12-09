@@ -50,6 +50,28 @@ export const DEFAULT_FORM_VALUES: ReorderFormValues = {
   incoming: [],
 };
 
+/**
+ * The label of each field. The page shows these and every message uses them,
+ * so a field's label and its messages always match.
+ */
+export const FIELD_LABELS = {
+  dailySales: "Expected daily sales",
+  leadTime: "Lead time",
+  reviewPeriod: "Review period",
+  safetyStock: "Safety stock",
+  stockOnHand: "Stock on hand",
+  reserved: "Reserved",
+  unsellable: "Unsellable",
+  packSize: "Pack size",
+  moq: "Minimum order quantity",
+} as const satisfies Record<Exclude<keyof ReorderFormValues, "incoming">, string>;
+
+export const LINE_FIELD_LABELS = {
+  quantity: "Quantity",
+  status: "Status",
+  arrivesInDays: "Arrives in",
+} as const satisfies Record<Exclude<keyof IncomingLineFormValues, "id">, string>;
+
 /** D6 upper limits. */
 const MAX_UNITS = 1_000_000;
 const MAX_DAYS = 365;
@@ -132,34 +154,34 @@ const days = (label: string) =>
 
 const statusField = z.string().transform((status, ctx) => {
   if (status === "confirmed" || status === "draft") return status;
-  ctx.addIssue({ code: "custom", message: "Status is required." });
+  ctx.addIssue({ code: "custom", message: `${LINE_FIELD_LABELS.status} is required.` });
   return z.NEVER;
 });
 
 const incomingLineSchema = z.object({
   id: z.string(),
-  quantity: units("Quantity", 1),
+  quantity: units(LINE_FIELD_LABELS.quantity, 1),
   status: statusField,
-  arrivesInDays: days("Arrives in"),
+  arrivesInDays: days(LINE_FIELD_LABELS.arrivesInDays),
 });
 
 export const reorderFormSchema = z
   .object({
     dailySales: numberField({
-      label: "Expected daily sales",
+      label: FIELD_LABELS.dailySales,
       kind: "decimal",
       min: 0,
       max: MAX_DAILY_SALES,
       maxUnit: "units",
     }),
-    leadTime: days("Lead time"),
-    reviewPeriod: days("Review period"),
-    safetyStock: units("Safety stock"),
-    stockOnHand: units("Stock on hand"),
-    reserved: units("Reserved"),
-    unsellable: units("Unsellable"),
-    packSize: units("Pack size", 1),
-    moq: units("Minimum order quantity"),
+    leadTime: days(FIELD_LABELS.leadTime),
+    reviewPeriod: days(FIELD_LABELS.reviewPeriod),
+    safetyStock: units(FIELD_LABELS.safetyStock),
+    stockOnHand: units(FIELD_LABELS.stockOnHand),
+    reserved: units(FIELD_LABELS.reserved),
+    unsellable: units(FIELD_LABELS.unsellable),
+    packSize: units(FIELD_LABELS.packSize, 1),
+    moq: units(FIELD_LABELS.moq),
     incoming: z.array(incomingLineSchema),
   })
   .transform(

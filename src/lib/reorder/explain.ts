@@ -20,11 +20,44 @@ const daysText = (days: number) => (days === 1 ? "1 day" : `${count(days)} days`
 const cartonsText = (packs: number, packSize: number) =>
   `${count(packs)} ${packs === 1 ? "carton" : "cartons"} of ${count(packSize)}`;
 
+/** "72 units (6 cartons of 12)", "15 units" or "0 units". */
+function orderText(input: ReorderInput, result: ReorderResult): string {
+  const cartons =
+    result.orderNeeded && input.packSize > 1
+      ? ` (${cartonsText(result.packs, input.packSize)})`
+      : "";
+  return `${unitsText(result.orderQuantity)}${cartons}`;
+}
+
 /** S-1, S-2: "Recommended order: 72 units (6 cartons of 12)" or "No order needed". */
 export function orderHeadline(input: ReorderInput, result: ReorderResult): string {
   if (!result.orderNeeded) return "No order needed";
-  const cartons = input.packSize > 1 ? ` (${cartonsText(result.packs, input.packSize)})` : "";
-  return `Recommended order: ${unitsText(result.orderQuantity)}${cartons}`;
+  return `Recommended order: ${orderText(input, result)}`;
+}
+
+export type WorkingStep = { label: string; value: string };
+
+/**
+ * S-8: the steps of Section 7 in order, with their figures. When no order is
+ * needed the shortfall step shows the surplus instead (S-2).
+ */
+export function workingSteps(input: ReorderInput, result: ReorderResult): WorkingStep[] {
+  const shortfallStep = result.orderNeeded
+    ? { label: "Shortfall", value: formatThousandths(result.shortfall) }
+    : { label: "Surplus", value: formatThousandths(result.surplus) };
+  return [
+    { label: "Protection period", value: daysText(result.protectionPeriodDays) },
+    {
+      label: "Expected sales over the protection period",
+      value: formatThousandths(result.expectedSales),
+    },
+    { label: "Target stock level", value: formatThousandths(result.targetStock) },
+    { label: "Available stock", value: formatThousandths(result.availableStock) },
+    { label: "Incoming stock counted", value: formatThousandths(result.incomingCounted) },
+    { label: "Inventory position", value: formatThousandths(result.inventoryPosition) },
+    shortfallStep,
+    { label: "Recommended order", value: orderText(input, result) },
+  ];
 }
 
 /** S-8, S-12: how the recommended quantity was reached, in plain language. */
