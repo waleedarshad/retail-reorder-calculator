@@ -1,7 +1,7 @@
 # Jobs To Be Done
 
 **Product:** Retail Reorder Quantity Calculator
-**Status:** Draft for review
+**Status:** Approved
 **Builds on:** `app-roles.md` (approved)
 
 This document answers one question: **why people use the app.** A job is what the person needs to get done whether or not the app exists, so no job mentions the app, a screen, a button or a feature. How the app helps with each job is in `user-stories.md`.

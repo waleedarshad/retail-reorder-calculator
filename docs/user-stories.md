@@ -1,7 +1,7 @@
 # User Stories with Acceptance Criteria
 
 **Product:** Retail Reorder Quantity Calculator
-**Status:** Draft for review. Not yet built.
+**Status:** Approved. The v1 stories (S-1 to S-12) are built and verified in the browser. The Later stories (S-13 to S-17) are not built.
 **Builds on:** `app-roles.md` and `jobs-to-be-done.md` (both approved), and `product-spec.md`.
 
 Each story names the job it serves, and each job belongs to a role. A story that serves no job is not included. Where both roles need the same behaviour, it is written once and linked to every job it serves.

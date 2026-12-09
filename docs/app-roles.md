@@ -1,7 +1,7 @@
 # App Roles
 
 **Product:** Retail Reorder Quantity Calculator
-**Status:** Draft for review
+**Status:** Approved
 **Source:** `product-spec.md`, Sections 2 and 11 (decision D7: two roles)
 
 This document answers one question: **who uses the app.** Why they use it is in `jobs-to-be-done.md`. How the app helps is in `user-stories.md`.

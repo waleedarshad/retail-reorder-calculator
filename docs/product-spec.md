@@ -1,6 +1,6 @@
 # Product Spec: Retail Reorder Quantity Calculator
 
-**Status:** Draft v0.2. Scope decisions D1 to D8 agreed (Section 11). Awaiting build-plan approval.
+**Status:** v0.2, approved. Scope decisions D1 to D8 agreed (Section 11). Version 1 has been built to this spec.
 **Purpose of this document:** A plain-English reference for what we are building and why. An operations or purchasing person should be able to read it and tell us whether the calculator makes sense. We will build against it, and the App Roles, Jobs To Be Done and User Stories documents will be written from it once the scope is approved.
 
 ---
