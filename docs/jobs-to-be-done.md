@@ -41,7 +41,7 @@ Format: "When [situation], I want to [motivation], so I can [expected outcome]."
 | Inventory Planner | J-1, J-2, J-3, J-4, J-5, J-6 |
 | Store or Warehouse Manager | J-7, J-8, J-9 |
 
-Every job belongs to exactly one role. In `user-stories.md`, every story will name the job it serves, and a story that serves no job will not be included.
+Every job belongs to exactly one role. In `user-stories.md`, every story names the job it serves, and no story that serves no job is included.
 
 ## Self-check: are these jobs or features?
 
