@@ -1,0 +1,1151 @@
+
+❯ Before writing any engine code or tests, look at the calculation rules in
+  docs/—specifically how expected daily sales can have up to 3 decimal places
+  and story S-12 (0.07 × 100 must equal 7, not 8 due to floating-point error).
+
+  Propose how we should handle exact arithmetic in our TypeScript calculation
+  engine so rounding up to pack size never suffers from floating-point
+  inaccuracy, and explain why your approach is safe at both the small and large
+  extremes. Wait for my approval before writing code.
+
+⏺ I'll read the calculation rules and the relevant stories first.
+
+  Read 1 file, listed 1 directory (ctrl+o to expand)
+  ⎿  12 skills available
+
+⏺ Before proposing anything, I'll check the floating-point behaviour the stories
+  describe so the proposal rests on real numbers.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ I read Section 7 and D6 of the spec, assumptions A3 and A4, and S-12. I also
+  ran the floating-point cases in Node: 0.07 * 100 gives 7.000000000000001,
+  which rounds up to 8. Converting to whole numbers after the input has already
+  become a decimal doesn't help either: 1.005 * 1000 gives 1004.9999999999999.
+  So the fix has to happen when the input is first read, before any decimal
+  maths.
+
+  Proposal: store every quantity as a whole number of thousandths
+
+  Daily sales has at most 3 decimal places (A4), and every other input is a
+  whole number. That means every figure the engine produces is an exact multiple
+  of 0.001. If we count in thousandths of a unit, every value is a whole
+  number, and whole-number maths on a JavaScript number has no rounding error
+  while values stay at or below Number.MAX_SAFE_INTEGER (about 9.007 × 10¹⁵).
+
+  1. Read the decimal from the text, not from a float. The Zod schema gets the
+  raw text from the field. For daily sales it checks the text against
+  ^\d+(\.\d{1,3})?$, which also handles S-10's "at most 3 decimal places" rule
+  without float maths. It then splits the text on the dot and pads the fraction
+  to 3 digits: "0.07" becomes 0 and "070", which gives 70. No float ever stands
+  for 0.07. Whole-number fields become units × 1000 inside the engine.
+
+  2. The engine does only +, −, × and comparisons on whole numbers. Section 7
+  needs nothing else up to the rounding step:
+  - expectedSalesMilli = salesMilli × protectionDays
+  - targetMilli = expectedSalesMilli + safetyStock × 1000
+  - shortfallMilli = targetMilli − (available + counted incoming) × 1000
+
+  3. Rounding up uses exact whole-number division:
+  needMilli = max(shortfallMilli, moq × 1000)
+  packMilli = packSize × 1000
+  r         = needMilli % packMilli          // exact for whole numbers
+  packs     = (needMilli − r) / packMilli + (r > 0 ? 1 : 0)
+  order     = packs × packSize               // whole units
+  % is exact for whole numbers, and needMilli − r divides evenly, so the
+  division can't be off. There is no Math.ceil on a fraction anywhere.
+
+  4. Display formats the whole number directly. The sign is handled separately
+  so −0.5 doesn't show as 0.5. The whole part is Math.trunc(|m| / 1000) with
+  thousands separators. The fractional part is |m| % 1000, padded to 3 digits
+  with trailing zeros removed. A3 then holds by construction: no figure is
+  rounded for display, and there is no toFixed or scientific notation.
+
+  Why it's safe at both extremes
+
+  Small extreme. 0.001 is stored as exactly 1, so a shortfall of 0.001 is 1, not
+  0, and rounds up to 1 unit. All three S-12 cases work out:
+
+  ┌────────────┬─────────────────┬───────┬───────────────────────┐
+  │    Case    │   Thousandths   │ Shown │         Order         │
+  ├────────────┼─────────────────┼───────┼───────────────────────┤
+  │ 0.07 × 100 │ 70 × 100 = 7000 │ 7     │ 7000 % 1000 = 0, so 7 │
+  ├────────────┼─────────────────┼───────┼───────────────────────┤
+  │ 0.001 × 10 │ 10              │ 0.01  │ 1                     │
+  ├────────────┼─────────────────┼───────┼───────────────────────┤
+  │ 0.001 × 1  │ 1               │ 0.001 │ 1                     │
+  └────────────┴─────────────────┴───────┴───────────────────────┘
+
+  Large extreme. Using the D6 limits:
+
+  ┌───────────────────────────────────┬─────────────────────────────────────┐
+  │             Quantity              │      Worst case in thousandths      │
+  ├───────────────────────────────────┼─────────────────────────────────────┤
+  │ Expected sales (100,000 × 730     │ 7.3 × 10¹⁰                          │
+  │ days)                             │                                     │
+  ├───────────────────────────────────┼─────────────────────────────────────┤
+  │ Target (+ 1,000,000 safety stock) │ 7.4 × 10¹⁰ (the S-12 case,          │
+  │                                   │ 74,000,000)                         │
+  ├───────────────────────────────────┼─────────────────────────────────────┤
+  │ Lowest available (0 − 1M − 1M)    │ −2 × 10⁹                            │
+  ├───────────────────────────────────┼─────────────────────────────────────┤
+  │ Largest MOQ or pack size          │ 1 × 10⁹                             │
+  └───────────────────────────────────┴─────────────────────────────────────┘
+
+  All of these are about 100,000 times below the limit for exact maths. There's
+  one bound the limits don't cover: the number of incoming lines. Even 1,000
+  lines at 1,000,000 units each is only 10¹² thousandths, so we're still safe.
+  As a backstop, the engine will check Number.isSafeInteger on its results and
+  fail loudly instead of returning a wrong number, though the limits make that
+  impossible in practice.
+
+  Why not the other options
+
+  - Float maths with an epsilon or toFixed before rounding: this hides the error
+    instead of removing it, and it needs a tolerance I'd have to justify.
+  - BigInt: also exact, but it can't be mixed with number, doesn't work as
+    smoothly with Zod or JSON, and makes display harder. The limits already keep
+    us far inside the safe range, so it adds cost for no gain. Switching later
+    would only touch the engine.
+  - A decimal library such as decimal.js: a new dependency for something whole
+    numbers already do exactly.
+
+  What the tests will pin down (written first)
+
+  - S-12: 0.07 × 100 gives target 7 and order 7, not 8
+  - S-12: 0.001 × 1 gives shortfall 0.001 and order 1
+  - S-12: 0.001 × 10 shows 0.01
+  - S-12: the maximum inputs give 74,000,000 with no float error
+  - Formatter tests for 0.5, 12, 0.001, −3 and 74,000,000
+  - Parser tests for "1.005" → 1005 and "0.0001" → the decimal-places error
+
+  One question before I start
+
+  S-10 doesn't say what to do with inputs like 1e3, .5, 5. or 1,000. I'd accept
+  only plain digits with an optional decimal point and fraction, so .5, 5. and
+  0.5 all work. 1e3 and 1,000 would get "must be a number." I'd also trim
+  leading and trailing spaces. Does that match what you want?
+
+  Do you approve this approach (thousandths stored as whole numbers, decimals
+  read from the text, exact round-up with %) so I can move on to the first step,
+  writing the engine tests?
+
+❯ /autocompact auto all
+  ⎿  Autocompact is on auto, near 400k, for your 1M models
+
+❯ Yes. I approved. before moving to first step. commit the code so far with
+  beautiful comment
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The staged files are only the scaffold, docs and config, with no secrets and
+  no node_modules. This is the repo's first commit, so I'll make it on master.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ I committed the scaffold as 11fd981 on master. It's the repo's first commit,
+  so there was no other branch to work from. It holds 18 files: the four docs,
+  CLAUDE.md, AGENTS.md, the Next.js, Zod and Vitest config, and the empty test
+  folder. Nothing secret went in, and node_modules and .env* are left out by
+  .gitignore. The commit message also records the thousandths approach we agreed
+  on.
+
+  I'm taking your approval to cover my input-format suggestion too: plain digits
+  with an optional decimal part, spaces trimmed, and 1e3 and 1,000 rejected as
+  "must be a number." Tell me if you meant otherwise.
+
+  Plan for step 1: tests for the exact-number helpers and the core calculation
+
+  Per rule 3, I write the tests first and run them to show they fail before any
+  code exists. Then I write the code until they pass.
+
+  Files
+  - src/lib/reorder/__tests__/quantity.test.ts: the thousandths helpers.
+    - Reading text into thousandths: "0.07" → 70, "1.005" → 1005, "12" → 12000,
+      ".5" → 500.
+    - Rounding up to a pack: exact multiples, remainders, a shortfall of 0.001
+      with pack size 1.
+    - Display: 0.5, 12, 0.001, 0.01, −3, −0.5, 74,000,000.
+  - src/lib/reorder/__tests__/engine.test.ts: Section 7 figures only, with no
+    explanation text yet. Each test is named after its story. It covers:
+    - S-1: the Base case.
+    - S-2: no order needed, surplus 91, surplus 0, MOQ not applied, zero sales.
+    - S-3: the quick-check numbers.
+    - S-4: negative available stock used as entered, giving 192.
+    - S-5 and S-6: which incoming lines count, including the boundaries at day
+      17, day 18 and day 0.
+    - S-7: MOQ and pack rounding, giving 60, 48, 108 and 69.
+    - S-9: the lead time of 14 case, giving 120.
+    - S-12: all extremes, including 0.07 × 100 = 7.
+  - src/lib/reorder/quantity.ts and src/lib/reorder/engine.ts: pure TypeScript
+    with no UI imports.
+  - package.json: remove --passWithNoTests, as CLAUDE.md asks.
+
+  Design choice. The engine takes input that is already valid and typed, with
+  daily sales in thousandths. Reading the raw form text belongs to the Zod
+  schema in a later step, so the engine never sees text and never validates
+  anything. That keeps one schema and one engine.
+
+  Saved for later steps:
+  - Step 2: the Zod schema and the S-10 and S-11 messages.
+  - Step 3: the explanation sentences for S-8 and S-12, and the S-4 warning
+    text.
+  - Step 4: the UI.
+
+  Shall I go ahead with step 1: write the helper and engine tests, show them
+  failing, then write the code until they pass?
+
+❯ <ide_opened_file>The user opened the file
+  /Users/waleed/Documents/take-home-assignment/AGENTS.md in the IDE. This may
+  or may not be related to the current task.</ide_opened_file>
+
+❯ Yes, go ahead with step 1
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+⏺ I'll write the two test files first, then run them to show they fail before
+  the code exists.
+
+⏺ Write(src/lib/reorder/__tests__/quantity.test.ts)
+  ⎿  Wrote 87 lines to src/lib/reorder/__tests__/quantity.test.ts
+       1 import { describe, expect, it } from "vitest";
+       2 import {
+       3   decimalTextToThousandths,
+       4   formatThousandths,
+       5   roundUpToPacks,
+       6   unitsToThousandths,
+       7 } from "../quantity";
+       8
+       9 // Every stock quantity is held as a whole number of thousandths
+          of a unit,
+     … +78 lines (ctrl+o to expand)
+
+⏺ Write(src/lib/reorder/__tests__/engine.test.ts)
+  ⎿  Wrote 309 lines to src/lib/reorder/__tests__/engine.test.ts
+       1 import { describe, expect, it } from "vitest";
+       2 import { calculateReorder, type IncomingLine, type ReorderInput
+         } from "../engine";
+       3
+       4 // All stock figures in the result are whole thousandths of a un
+         it.
+       5 // u(72) reads as "72 units" and keeps the expected values easy
+         to check.
+       6 const u = (units: number) => units * 1000;
+       7
+     … +302 lines (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Both files fail as expected: the modules they import don't exist yet. Next
+  I'll write the helpers module.
+
+⏺ Write(src/lib/reorder/quantity.ts)
+  ⎿  Wrote 95 lines to src/lib/reorder/quantity.ts
+       1 /**
+       2  * Exact quantities for the reorder engine.
+       3  *
+       4  * Every stock quantity is held as a whole number of thousandths
+          of a unit
+       5  * ("thousandths"). Expected daily sales have at most 3 decimal
+         places (A4) and
+       6  * every other input is a whole number, so every figure the engi
+         ne produces is
+       7  * a whole number of thousandths. Whole-number arithmetic on a J
+     … +89 lines (~4 KB) (ctrl+o to expand)
+
+⏺ I'll change formatThousandths to use the same exact remainder method as the
+  round-up, rather than Math.trunc on a division:
+
+⏺ Update(src/lib/reorder/quantity.ts)
+  ⎿  Added 3 lines, removed 2 lines
+      89    assertExact(value, "Displayed figure");
+      90    const sign = value < 0 ? "-" : "";
+      91    const magnitude = Math.abs(value);
+      92 -  const whole = wholeUnits.format(Math.trunc(magnitude / PER_UN
+         -IT));                                                          
+      93 -  const fraction = String(magnitude % PER_UNIT).padStart(3, "0"
+         -).replace(/0+$/, "");                                          
+      92 +  const remainder = magnitude % PER_UNIT;                      
+      93 +  const whole = wholeUnits.format((magnitude - remainder) / PER
+         +_UNIT);                                                        
+      94 +  const fraction = String(remainder).padStart(3, "0").replace(/
+         +0+$/, "");                                                     
+      95    return `${sign}${whole}${fraction ? `.${fraction}` : ""}`;
+      96  }
+
+⏺ Write(src/lib/reorder/engine.ts)
+  ⎿  Wrote 132 lines to src/lib/reorder/engine.ts
+      1 /**
+      2  * The reorder calculation (product spec, Section 7). Pure TypeSc
+        ript with no
+      3  * UI imports: the page calls this and only shows what it returns
+        .
+      4  *
+      5  * Input is already validated and typed by the input schema, so t
+        his module
+      6  * does no validation. Every stock figure in the result is in who
+        le thousandths
+     … +126 lines (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Step 1 is done: all 72 tests pass, and the type check and lint are clean.
+
+  Red, then green. Before the code existed, both test files failed with "Cannot
+  find module" because there was nothing to import. After I wrote the two
+  modules, every test passed on the first run, so there were no failures to look
+  into.
+
+  What was built
+  - quantity.ts (src/lib/reorder/quantity.ts) holds the exact-number helpers:
+    - It reads decimal text into thousandths by splitting the digits at the
+      point, never via a float.
+    - It rounds up to whole packs using the remainder, with no Math.ceil on a
+      fraction.
+    - It formats figures with thousands separators and trailing zeros removed.
+    - assertExact throws if any figure leaves the range where whole-number maths
+      is exact.
+
+    One change from the plan: formatThousandths also uses the remainder method
+    instead of Math.trunc(x / 1000), so nothing in the module divides into a
+    fraction.
+  - engine.ts (src/lib/reorder/engine.ts) holds calculateReorder. It follows
+    Section 7 step by step, with step numbers in the comments. Every stock
+    figure it returns is in thousandths, so the UI will put every figure through
+    the same formatter. Each incoming line comes back with a reason code (draft
+    or late), and draft wins when a line is both, as A5 says. The engine has no
+    UI imports and does no validation.
+  - Tests: quantity.test.ts (src/lib/reorder/__tests__/quantity.test.ts) has 36
+    tests and engine.test.ts (src/lib/reorder/__tests__/engine.test.ts) has 36.
+    Every test name starts with its story ID (S-1 to S-7, S-9 or S-12; A3, A4 or
+    A5 for assumption-based tests). They include all three S-12 extremes, the
+    0.07 × 100 = 7 case, and "1.005" read as exactly 1005.
+  - package.json: --passWithNoTests is removed, so a missing test suite now
+    fails.
+
+  Before step 2:
+  - Vitest prints a warning that vitest.config.ts uses ESM syntax in a file
+    loaded as CommonJS. This comes from the scaffold, not this step, and does
+    not affect the results. Renaming the file to vitest.config.mts would silence
+    it. I've left it alone so this step stays small.
+  - Nothing is committed yet.
+
+  Plan for step 2: the Zod input schema (S-3, S-10, S-11)
+
+  1. Tests first: schema.test.ts, checking each exact S-10 message:
+     - required, "must be a number", "must be 0 or more"
+     - the pack size and line quantity messages ("must be at least 1")
+     - "must be a whole number", "at most 3 decimal places"
+     - the D6 limits, including 1,000,000 accepted and 1,000,001 rejected
+     - S-3 and S-11: a cleared default and several errors at once
+  2. Then schema.ts: one schema that takes the raw form text, trims it, applies
+     each rule in the order the messages imply, and outputs the ReorderInput the
+     engine expects. It will reuse decimalTextToThousandths for daily sales.
+
+  Should I commit step 1 first, and then go ahead with step 2?
+
+❯ <ide_opened_file>The user opened the file /Users/waleed/Documents/take-home-a
+  ssignment/src/lib/reorder/__tests__/quantity.test.ts in the IDE. This may or
+  may not be related to the current task.</ide_opened_file>
+
+❯ Yes, commit step 1 then go ahead with step 2
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Step 1 is committed as ff1933c. For step 2, I'll first check how this Zod
+  version (4.6) reports errors from inside a transform, so I'm not relying on
+  memory.
+
+  Ran 1 shell command (ctrl+o to expand)
+⏺ Zod reports a separate error for each field, including inside incoming lines,
+  with paths like incoming.0.quantity. Now the tests:
+
+⏺ Write(src/lib/reorder/__tests__/schema.test.ts)
+  ⎿  Wrote 288 lines to src/lib/reorder/__tests__/schema.test.ts
+       1 import { describe, expect, it } from "vitest";
+       2 import { calculateReorder } from "../engine";
+       3 import {
+       4   DEFAULT_FORM_VALUES,
+       5   validateReorderForm,
+       6   type IncomingLineFormValues,
+       7   type ReorderFormValues,
+       8 } from "../schema";
+       9
+      10 // The form holds exactly what the user typed, as text. The sche
+     … +279 lines (~11 KB) (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The new suite fails because schema.ts doesn't exist yet, and the 72 tests from
+  step 1 still pass. Next I'll write the schema.
+
+⏺ Write(src/lib/reorder/schema.ts)
+  ⎿  Wrote 200 lines to src/lib/reorder/schema.ts
+       1 /**
+       2  * The one input schema (product spec Section 8, story S-10). It
+          takes exactly
+       3  * what the user typed, as text, and either turns it into the en
+         gine's typed
+       4  * input or returns one message per bad field. The UI shows thes
+         e messages and
+       5  * contains no validation rules of its own.
+       6  *
+       7  * Each field is checked in this order, and only the first probl
+     … +194 lines (~6 KB) (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ All pass. I'll correct a misleading comment (readNumber isn't exported), then
+  run the type check and lint.
+
+⏺ Update(src/lib/reorder/schema.ts)
+  ⎿  Added 1 line, removed 1 line
+      72 
+      73  type ReadResult = { ok: true; value: number } | { ok: false; me
+          ssage: string };
+      74 
+      75 -/** Applies one field's rules to its text. Exported only for th
+         -e schema below. */                                             
+      75 +/** Applies one field's rules to its text, in the order listed 
+         +at the top. */                                                 
+      76  function readNumber(raw: string, rule: NumberRule): ReadResult
+          {
+      77    const { label } = rule;
+      78    const fail = (message: string): ReadResult => ({ ok: false, m
+          essage });
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Step 2 is done: all 146 tests pass (74 of them new), and the type check and
+  lint are clean.
+
+  Red, then green. The new suite first failed with "Cannot find module
+  '../schema'" while the 72 step 1 tests kept passing. With the schema in place,
+  everything passed on the first run, so there were no failures to look into.
+
+  What was built
+
+  schema.ts (src/lib/reorder/schema.ts) is the single Zod schema. It takes the
+  form's raw text and does one of two things:
+  - If everything is valid, it returns the ReorderInput the engine expects, with
+    daily sales in thousandths.
+  - Otherwise it returns one message per bad field, keyed by path, such as
+    stockOnHand or incoming.3.quantity.
+
+  Details:
+  - Checks run in this order: required, a number, the minimum, whole number or
+    decimal places, then the upper limit. Only the first problem in a field is
+    shown.
+  - Numbers are read from their digits, never through a float. That makes the
+    limit checks exact: 100,000.001 is rejected and 1,000,000 is accepted. Daily
+    sales goes through decimalTextToThousandths from step 1.
+  - Limit messages reuse formatThousandths, so "1,000,000" and "100,000" are
+    formatted the same way as every other figure.
+  - DEFAULT_FORM_VALUES holds the fresh-page values from A2 in one place, so the
+    UI won't repeat them.
+
+  schema.test.ts (src/lib/reorder/__tests__/schema.test.ts) covers every S-10
+  message for every field (including incoming lines), the limits on both sides,
+  the S-3 defaults, the S-6 incomplete lines and the S-11 recovery cases. A few
+  tests also pass the schema's output to the engine and check for 72, 15 and 60.
+
+  Decisions to check. The docs leave these open:
+  1. Field labels in messages. I used the Base case table names: "Reserved",
+     "Unsellable" and "Minimum order quantity". That gives messages like
+     "Reserved is required." The UI labels must match these exactly, so if you'd
+     rather have "Reserved stock", now is the cheap time to change it.
+  2. Trailing zeros don't count as decimal places. 1.5000 is accepted as 1.5 and
+     5.0 as a whole 5, because they have the same value. The S-10 example
+     0.0001 is still rejected.
+  3. Pack size 0.5 says "must be at least 1" rather than "must be a whole
+     number", because the minimum is checked first. -0 is read as 0.
+  4. The "Fix the highlighted fields to see your result." page message isn't in
+     the schema. It's page copy, so it goes in with the UI.
+
+  Nothing is committed yet.
+
+  Plan for step 3: explanation and message text (S-4, S-5, S-8, S-12)
+
+  1. Tests first, checking the exact wording in the docs:
+     - The S-8 Base case sentence and the S-12 one-day sentence.
+     - The S-4 out-of-balance warning.
+     - The S-5 line labels, such as "Not counted: arrives in 25 days, after the
+       17-day protection period".
+     - The S-8 MOQ case and no-order case, which must mention the specific
+       figures the story lists.
+  2. Then an explain.ts module: pure functions that build these sentences from
+     the engine result, with every figure going through formatThousandths.
+  3. One gap in the docs: S-8 gives exact sentences for only two cases. For the
+     MOQ case and the no-order case it says only which figures to mention. I'll
+     propose wording for those two in the tests so you can approve it before I
+     write the code.
+
+  Should I commit step 2, and then go ahead with step 3?
+
+❯ <ide_opened_file>The user opened the file /Users/waleed/Documents/take-home-a
+  ssignment/src/lib/reorder/__tests__/schema.test.ts in the IDE. This may or
+  may not be related to the current task.</ide_opened_file>
+
+❯ Yes, commit step 2 then go ahead with step 3
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Write(src/lib/reorder/__tests__/explain.test.ts)
+  ⎿  Wrote 195 lines to src/lib/reorder/__tests__/explain.test.ts
+      1 import { describe, expect, it } from "vitest";
+      2 import { calculateReorder, type IncomingLine, type ReorderInput }
+         from "../engine";
+      3 import { balanceWarning, explanation, lineLabel, orderHeadline }
+        from "../explain";
+      4
+      5 // Sentences marked "exact" are worded as the stories give them.
+        Sentences
+      6 // marked "proposed" cover cases where a story names the figures
+        to mention
+     … +189 lines (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Step 2 is committed as 8e3253c. The step 3 tests are written in
+  explain.test.ts (src/lib/reorder/__tests__/explain.test.ts) and fail as
+  expected ("Cannot find module '../explain'"), while the 146 existing tests
+  still pass. As I said before, I'm stopping here so you can approve the new
+  wording before I write explain.ts.
+
+  Worded exactly as the stories give them (no approval needed):
+  - Headline (S-1): "Recommended order: 72 units (6 cartons of 12)"
+  - Headline (S-3): "Recommended order: 15 units"
+  - Headline (S-2): "No order needed"
+  - The Base case explanation (S-8) and the 0.001 one-day explanation (S-12)
+  - The line labels (S-5): "Counted", "Not counted: arrives in 25 days, after
+    the 17-day protection period", and "Not counted: draft order, not confirmed
+    with the supplier"
+  - The out-of-balance warning (S-4)
+
+  Proposed wording. The stories name the figures to mention but not the words.
+  Every case starts with the same "You need… You have…" opening as S-8, and the
+  clause about safety stock is left out when it's 0, just as in the S-12
+  sentence.
+
+  ┌────────────────────────────┬────────────────────────────────────────────┐
+  │            Case            │              Proposed ending               │
+  ├────────────────────────────┼────────────────────────────────────────────┤
+  │ Raised to MOQ, then        │ "…leaving a gap of 9. The supplier minimum │
+  │ rounded (S-8: gap 9,       │  is 50, so the gap is raised to 50.        │
+  │ minimum 50, order 60)      │ Rounded up to full cartons of 12: order    │
+  │                            │ 60."                                       │
+  ├────────────────────────────┼────────────────────────────────────────────┤
+  │ MOQ already a whole number │ "…The supplier minimum is 48, so the gap   │
+  │  of cartons (MOQ 48)       │ is raised to 48: order 48."                │
+  ├────────────────────────────┼────────────────────────────────────────────┤
+  │ Pack size 1, whole-number  │ "…leaving a gap of 69. Order 69."          │
+  │ gap, no MOQ                │                                            │
+  ├────────────────────────────┼────────────────────────────────────────────┤
+  │ Gap already a whole number │ "…leaving a gap of 72. That is 6 full      │
+  │  of cartons (gap 72)       │ cartons of 12: order 72."                  │
+  ├────────────────────────────┼────────────────────────────────────────────┤
+  │                            │ "…You have 275 available and 80 confirmed  │
+  │ No order (S-8: surplus 91) │ on the way in time, which is 91 more than  │
+  │                            │ you need. No order needed."                │
+  ├────────────────────────────┼────────────────────────────────────────────┤
+  │ Shortfall exactly 0        │ "…in time, which is exactly what you need. │
+  │                            │  No order needed."                         │
+  └────────────────────────────┴────────────────────────────────────────────┘
+
+  Small additions the docs imply but don't spell out:
+  - Singular forms: "1 unit", "1 carton of 12", "arrives in 1 day", "1 unit more
+    than stock on hand". The docs already use "1 day" and "1 unit" in S-12.
+  - The cartons part of the headline appears only when pack size is more than 1.
+    This matches S-3 ("15 units", with no cartons).
+
+  Plan once you approve: I'll write explain.ts with four pure functions:
+  orderHeadline, explanation, lineLabel and balanceWarning. They build text only
+  from the engine result and the input, and every figure goes through
+  formatThousandths. I'll then run the full suite and type check, and show you
+  any failure before fixing it.
+
+  Do you approve the proposed wording in the table, plus the singular forms and
+  the rule that cartons appear only when pack size is more than 1, so I can
+  write explain.ts?
+
+❯ <ide_opened_file>The user opened the file
+  /Users/waleed/Documents/take-home-assignment/src/lib/reorder/schema.ts in the
+  IDE. This may or may not be related to the current task.</ide_opened_file>
+
+❯ Yes I approved proposed wording . Also confirmed if these decision have been
+  made
+  Field labels in messages. I used the Base case table names: "Reserved",
+  "Unsellable" and "Minimum order quantity". That gives messages like "Reserved
+  is required." The UI labels must match these exactly, so if you'd rather
+  have "Reserved stock", now is the cheap time to change it.
+  Trailing zeros don't count as decimal places. 1.5000 is accepted as 1.5 and
+  5.0 as a whole 5, because they have the same value. The S-10 example 0.0001
+  is still rejected.
+  Pack size 0.5 says "must be at least 1" rather than "must be a whole number",
+  because the minimum is checked first. -0 is read as 0.
+  The "Fix the highlighted fields to see your result." page message isn't in
+  the schema. It's page copy, so it goes in with the UI.
+
+⏺ Thanks. I'm treating your message as confirming the four step 2 decisions as
+  well as the wording. The code and tests already work that way, so nothing
+  changes. Now I'll write explain.ts.
+
+⏺ Write(src/lib/reorder/explain.ts)
+  ⎿  Wrote 97 lines to src/lib/reorder/explain.ts
+      1 /**
+      2  * The words shown with a result: the headline, the plain-languag
+        e explanation
+      3  * (S-8, S-12), the incoming line labels (S-5) and the out-of-bal
+        ance warning
+      4  * (S-4). Pure functions of the engine's input and result: no mat
+        hs beyond
+      5  * comparing figures the engine already worked out, and every fig
+        ure goes
+      6  * through formatThousandths so it is shown exactly (A3).
+     … +91 lines (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Step 3 is done: all 167 tests pass (21 of them new), and the type check and
+  lint are clean.
+
+  Red, then green. The new suite first failed with "Cannot find module
+  '../explain'". With explain.ts (src/lib/reorder/explain.ts) in place,
+  everything passed on the first run, so there were no failures to look into.
+
+  What was built
+
+  explain.ts (src/lib/reorder/explain.ts) has four pure functions. They only
+  compare figures the engine has already worked out and do no maths of their
+  own. Every figure goes through formatThousandths.
+  - orderHeadline gives "Recommended order: 72 units (6 cartons of 12)" or "No
+    order needed".
+  - explanation builds the plain-language explanation. Its branches follow step
+    9 of Section 7 (raise to the minimum, then round up to packs) and use the
+    wording you approved.
+  - lineLabel gives "Counted" or "Not counted: " with the reason.
+  - balanceWarning returns the S-4 warning, or nothing when the figures balance.
+
+  Nothing is committed yet.
+
+  Plan for step 4: the page (the UI)
+
+  Before writing it, I'll check the Next.js 16 docs in
+  node_modules/next/dist/docs/ for client components, as CLAUDE.md asks.
+
+  Files
+  - src/app/page.tsx renders one client component,
+    src/app/reorder-calculator.tsx. Its only state is the form text
+    (ReorderFormValues). On every change it calls validateReorderForm, then
+    calculateReorder, then the explain functions. There is no Calculate button
+    (A1) and no maths or validation in the component.
+  - Inputs: nine fields, with "Default: 0" or "Default: 1" hints under the six
+    defaulted ones (S-3). Each error appears next to its field, and the field is
+    highlighted with aria-invalid (S-10).
+  - Incoming lines: quantity, a status dropdown ("Choose…", Confirmed, Draft)
+    and arrives-in days. Each line has an add button, a remove button and its
+    Counted / Not counted label (S-5, S-6).
+  - Result panel: the headline, the eight working steps in order (S-8), the
+    explanation, the surplus, and the S-4 warning. When anything is invalid, it
+    shows "Fix the highlighted fields to see your result." instead.
+  - Styling: plain CSS in globals.css, with no Tailwind and nothing fetched.
+
+  Design choices
+  1. Text inputs, not type="number". I'll use <input type="text"
+     inputMode="decimal">. A number input throws away text like "abc" and gives
+     the page an empty value. That would show "is required" instead of S-10's
+     "Stock on hand must be a number.", and could round values the user typed. A
+     text input keeps exactly what was typed, and the schema decides.
+  2. One source for field labels. I'll move the nine labels in schema.ts into an
+     exported FIELD_LABELS constant that both the messages and the UI use, so a
+     field's label and its message can't drift apart. This is a small refactor,
+     and the existing tests confirm it changes nothing.
+  3. Messages show from the first load. S-1 says a fresh page "tells me which
+     required fields are empty", so those three messages appear straight away
+     rather than only after the user types.
+  4. Labels for the working steps. S-8 lists the steps but not their labels, so
+     I'll use the terms from Section 5 of the spec: "Protection period: 17
+     days", "Expected sales over the protection period: 204", and so on.
+
+  How it's verified. Unit tests already cover every rule and every sentence. For
+  the page itself, I'll run the app and check the browser against each v1
+  story's criteria. The step after that would be updating story statuses in
+  docs/user-stories.md, which I'll ask you about separately because it edits
+  docs/.
+
+  Should I commit step 3, then go ahead with step 4?
+
+❯ <ide_opened_file>The user opened the file /Users/waleed/Documents/take-home-a
+  ssignment/src/lib/reorder/__tests__/explain.test.ts in the IDE. This may or
+  may not be related to the current task.</ide_opened_file>
+
+❯ Yes, commit step 3 then go ahead with step 4.
+   All four UI design choices look solid, especially using type=\"text\" so
+  "abc" triggers "must be a number" rather than "is required". Hold off on
+  editing docs/user-stories.md until we verify the UI in the browser
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+⏺ The 'use client' directive works as I expected, so the plan stands. First, the
+  label refactor in the schema:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Labels now live only in FIELD_LABELS and LINE_FIELD_LABELS, with all 167 tests
+  still passing. Next I'll add a test-first workingSteps function to explain.ts
+  so the component lists only what it returns, using the Section 5 terms and
+  showing "Surplus" for the shortfall row when no order is needed. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ All 5 fail for the expected reason: workingSteps doesn't exist yet. Next I'll
+  add it, sharing the order text with the headline:
+
+⏺ Update(src/lib/reorder/explain.ts)
+  ⎿  Added 35 lines, removed 2 lines
+      20  const cartonsText = (packs: number, packSize: number) =>
+      21    `${count(packs)} ${packs === 1 ? "carton" : "cartons"} of ${c
+          ount(packSize)}`;
+      22 
+      23 +/** "72 units (6 cartons of 12)", "15 units" or "0 units". */  
+      24 +function orderText(input: ReorderInput, result: ReorderResult):
+         + string {                                                      
+      25 +  const cartons =                                              
+      26 +    result.orderNeeded && input.packSize > 1                   
+      27 +      ? ` (${cartonsText(result.packs, input.packSize)})`      
+      28 +      : "";                                                    
+      29 +  return `${unitsText(result.orderQuantity)}${cartons}`;       
+      30 +}                                                              
+      31 +                                                               
+      32  /** S-1, S-2: "Recommended order: 72 units (6 cartons of 12)" o
+          r "No order needed". */
+      33  export function orderHeadline(input: ReorderInput, result: Reor
+          derResult): string {
+      34    if (!result.orderNeeded) return "No order needed";
+      26 -  const cartons = input.packSize > 1 ? ` (${cartonsText(result.
+         -packs, input.packSize)})` : "";                                
+      27 -  return `Recommended order: ${unitsText(result.orderQuantity)}
+         -${cartons}`;                                                   
+      35 +  return `Recommended order: ${orderText(input, result)}`;     
+      36  }
+      37 
+      38 +export type WorkingStep = { label: string; value: string };    
+      39 +                                                               
+      40 +/**                                                            
+      41 + * S-8: the steps of Section 7 in order, with their figures. Wh
+         +en no order is                                                 
+      42 + * needed the shortfall step shows the surplus instead (S-2).  
+      43 + */                                                            
+      44 +export function workingSteps(input: ReorderInput, result: Reord
+         +erResult): WorkingStep[] {                                     
+      45 +  const shortfallStep = result.orderNeeded                     
+      46 +    ? { label: "Shortfall", value: formatThousandths(result.sho
+         +rtfall) }                                                      
+      47 +    : { label: "Surplus", value: formatThousandths(result.surpl
+         +us) };                                                         
+      48 +  return [                                                     
+      49 +    { label: "Protection period", value: daysText(result.protec
+         +tionPeriodDays) },                                             
+      50 +    {                                                          
+      51 +      label: "Expected sales over the protection period",      
+      52 +      value: formatThousandths(result.expectedSales),          
+      53 +    },                                                         
+      54 +    { label: "Target stock level", value: formatThousandths(res
+         +ult.targetStock) },                                            
+      55 +    { label: "Available stock", value: formatThousandths(result
+         +.availableStock) },                                            
+      56 +    { label: "Incoming stock counted", value: formatThousandths
+         +(result.incomingCounted) },                                    
+      57 +    { label: "Inventory position", value: formatThousandths(res
+         +ult.inventoryPosition) },                                      
+      58 +    shortfallStep,                                             
+      59 +    { label: "Recommended order", value: orderText(input, resul
+         +t) },                                                          
+      60 +  ];                                                           
+      61 +}                                                              
+      62 +                                                               
+      63  /** S-8, S-12: how the recommended quantity was reached, in pla
+          in language. */
+      64  export function explanation(input: ReorderInput, result: Reorde
+          rResult): string {
+      65    const safetyStock =
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ All 172 pass. Now the component, which only holds the form text and calls the
+  four library functions:
+
+⏺ Write(src/app/reorder-calculator.tsx)  ⎿  Wrote 285 lines to src/app/reorder-calculator.tsx
+       1 "use client";
+       2
+       3 /**
+       4  * The calculator page. Its only state is the text the user has
+         typed. On every
+       5  * change it asks the schema whether the input is valid, the eng
+         ine for the
+       6  * result, and the explain module for the words. It has no maths
+          and no
+       7  * validation rules of its own (CLAUDE.md rule 1).
+     … +278 lines (ctrl+o to expand)
+
+⏺ Write(src/app/page.tsx)
+  ⎿  Added 11 lines, removed 3 lines
+       1 +import ReorderCalculator from "./reorder-calculator";          
+       2 +                                                               
+       3  export default function Home() {
+       4    return (
+       3 -    <main>                                                     
+       4 -      <h1>Retail Reorder Quantity Calculator</h1>              
+       5 -      <p>Work in progress.</p>                                 
+       5 +    <main className="page">                                    
+       6 +      <header>                                                 
+       7 +        <h1>Retail Reorder Quantity Calculator</h1>            
+       8 +        <p className="muted">                                  
+       9 +          How many more units of one product should we order, g
+         +iven what we expect to sell, what                              
+      10 +          we can sell today and what is already on the way?    
+      11 +        </p>                                                   
+      12 +      </header>                                                
+      13 +      <ReorderCalculator />                                    
+      14      </main>
+      15    );
+      16  }
+
+⏺ Now the styles. I'll keep the existing theme variables and add the layout:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The type check, lint and build are clean. I'm fixing addLine so it takes the
+  line id before the state updater runs, since Strict Mode runs updaters twice.
+  · summary
+
+⏺ Update(src/app/reorder-calculator.tsx)
+  ⎿  Added 5 lines, removed 5 lines
+      76        incoming: current.incoming.map((line) => (line.id === id
+          ? { ...line, ...changes } : line)),
+      77      }));
+      78 
+      79 -  const addLine = () =>                                        
+      79 +  const addLine = () => {                                      
+      80 +    // Taken outside the updater: React may run updaters twice 
+         +in development.                                                
+      81 +    const id = `line-${nextLineId.current++}`;                 
+      82      setValues((current) => ({
+      83        ...current,
+      82 -      incoming: [                                              
+      83 -        ...current.incoming,                                   
+      84 -        { id: `line-${nextLineId.current++}`, quantity: "", sta
+         -tus: "", arrivesInDays: "" },                                  
+      85 -      ],                                                       
+      84 +      incoming: [...current.incoming, { id, quantity: "", statu
+         +s: "", arrivesInDays: "" }],                                   
+      85      }));
+      86 +  };                                                           
+      87 
+      88    const removeLine = (id: string) =>
+      89      setValues((current) => ({
+
+⏺ Skill(run)
+  ⎿  Loaded skill
+
+  Listed 1 directory (ctrl+o to expand)
+
+⏺ Playwright's Chromium is already cached, so I'll install the driver in the
+  scratchpad to leave package.json alone, then start the dev server. · summary
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+⏺ The dev server is running at localhost:3000, and I found an accessibility
+  flaw: the label and figure run together because the colon comes from CSS. I'm
+  moving the colon and space into the markup next. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Next, a Playwright script that works through each v1 story's criteria in the
+  real page. It types into the fields the way a user would and checks what's on
+  screen.
+
+  Made 1 scratchpad edit +499, ran 1 shell command (ctrl+o to expand)
+
+⏺ 64 of 65 checks pass, with a hydration-mismatch error caused by
+  caret-color:"transparent" on every input. I'm checking where that style comes
+  from and whether any story check failed. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The screenshot failures came from my test harness, not the app: Playwright
+  sets caret-color on inputs before capturing, before React hydrated. I'm
+  passing caret: "initial" to the screenshots and rerunning. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ All 65 checks pass with no console errors. Now I'll look at the screenshots to
+  check the page actually looks right:
+
+  Read 3 files (ctrl+o to expand)
+
+⏺ The three screenshots check out, but in the two taller ones the result panel
+  starts about 400px down, which I think is a full-page capture quirk with
+  position: sticky. I'm checking what the top of the page looks like to a real
+  user next. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The sticky panel measures 16px from the top in the real viewport, as intended;
+  the odd reading came from the full-page screenshot and the earlier scroll.
+  I'm running a final full check before stopping the dev server. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Step 4 is done. The page is built and checked in a real browser, and all 65
+  checks against the v1 acceptance criteria pass, with no console errors. I
+  haven't touched docs/user-stories.md, as you asked.
+
+  What changed
+  - reorder-calculator.tsx (src/app/reorder-calculator.tsx) is the page's client
+    component. Its only state is the text in the form. On every change it calls
+    the schema, then the engine, then the explain functions. It has no maths
+    and no validation rules of its own, and it uses the four design choices you
+    approved.
+  - page.tsx (src/app/page.tsx) and globals.css (src/app/globals.css): the page
+    shell and plain CSS. Nothing is fetched, and there's a dark mode.
+  - schema.ts (src/lib/reorder/schema.ts): FIELD_LABELS and LINE_FIELD_LABELS
+    are now the single source for field labels. The page and the messages both
+    use them, and the existing tests still pass unchanged.
+  - explain.ts (src/lib/reorder/explain.ts) has one new function, workingSteps,
+    for the eight S-8 steps. I wrote its 5 tests first and saw them fail
+    ("workingSteps is not a function") before adding the code. There are now 172
+    unit tests.
+
+  Browser check. I installed Playwright in the scratchpad, outside the project,
+  and drove the real page in headless Chromium: typing into fields, picking
+  statuses, adding and removing lines. The 65 checks cover every v1 criterion
+  from S-1 to S-12 that the page shows, with the exact wording checked wherever
+  a story gives it. I also looked at screenshots of the fresh page, the Base
+  case and the error state.
+
+  Problems found along the way
+  1. The working steps ran together. The colon came from CSS, and the page text
+     read "Protection period17 days". I fixed it by putting ": " in the markup.
+  2. The first run failed 1 of 65 checks with a hydration-mismatch console
+     error. The cause was my test harness, not the app: Playwright's screenshot
+     code sets caret-color on every input
+     (playwright-core/lib/server/screenshotter.js:72), and it did so before
+     React had hydrated. Telling the screenshots to leave the caret alone made
+     the error go away, and all 65 checks passed.
+  3. The result panel looked misplaced in two full-page screenshots. Measured in
+     a normal browser window, it stays 16px from the top while scrolling, so
+     that was only a screenshot artifact.
+
+  All tests, the type check, lint and the production build pass. The dev server
+  is stopped, and nothing is committed yet.
+
+  What's left
+  - The browser checks were automated. Before story statuses are marked
+    "Implemented", it's worth you running npm run dev and trying the Base case
+    yourself.
+  - The browser check script is at
+    /private/tmp/claude-501/s/122519411557/scratchpad/pw/verify.js. It isn't in
+    the repo, because adding it would need Playwright as a dev dependency.
+    Adding it would let reviewers rerun the browser checks; leaving it out keeps
+    the project small. I'd leave it out unless you want the checks to be
+    repeatable.
+  - Step 5 would update docs/user-stories.md. S-1 to S-12 would change from "Not
+    implemented" to "Implemented". The S-12 criterion about the largest case
+    says the figure is shown "with thousands separators", and the page does
+    that. I'd also change the "How to read the status" paragraph, which says
+    "Nothing has been built yet". I won't change those files until you say so.
+
+  Should I commit step 4 now? And do you want me to update docs/user-stories.md
+  (S-1 to S-12 marked Implemented, plus the "How to read the status" paragraph),
+  or would you rather check the page yourself first?
+
+❯ Yes, commit step 4, then I'll check the page myself first
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Step 4 is committed as d176cad, so the working tree is clean for your check.
+
+  To try it, run npm run dev and open http://localhost:3000. Some quick things
+  to try:
+  - Base case:
+    - Fields: daily sales 12, lead time 10, review 7, safety 60, on hand 140,
+      reserved 20, unsellable 5, pack 12, MOQ 50.
+    - Incoming lines: 80 Confirmed due in 6 days, 100 Confirmed due in 25, 40
+      Draft due in 5.
+    - Expected: "Recommended order: 72 units (6 cartons of 12)".
+  - S-12: set daily sales to 0.07, lead time to 100, on hand to 0, and keep
+    every other field at its default. It should order 7, not 8.
+  - Errors:
+    - Type abc in stock on hand. You should see "Stock on hand must be a
+      number."
+    - Type -5 in lead time. The result should disappear and come back when you
+      fix it.
+
+  When you're done, tell me what you found. If anything looks wrong, I'll show
+  you the cause before fixing it. If it all checks out, I'll do step 5, updating
+  docs/user-stories.md, once you give the go-ahead.
+
+❯ Everything checked out cleanly in my browser tests—the math, PO filtering,
+  live updates, error states, and 0.07 × 100 = 7 all behave as expected.
+
+  Please go ahead with Step 5: update docs/user-stories.md to mark S-1 through
+  S-12 as Implemented and update the How to read the status paragraph, then
+  commit the change
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ I'm updating the twelve v1 status lines and the summary paragraph, leaving the
+  five Later stories (S-13 to S-17) as "Not implemented". · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The counts are right: 12 v1 stories are now "Implemented", the 5 Later stories
+  are still "Not implemented", and only 13 lines changed. Committing:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ I've marked S-1 to S-12 as Implemented in user-stories.md
+  (docs/user-stories.md) and committed it as a0aed1e; the working tree is clean.
+
+  - Story statuses: all twelve v1 stories now say "Implemented". The five
+    "Later" stories (S-13 to S-17) still say "Not implemented".
+  - How to read the status: the paragraph now says what the app does today. It
+    keeps the rule that a story is Implemented only if every criterion passed in
+    the browser, and says the v1 stories were checked both by automated browser
+    checks and by you by hand.
+
+  Three other document headers still describe the project as unbuilt. I left
+  them alone because you only asked about the stories:
+  - user-stories.md:4 (docs/user-stories.md#L4) still says "Draft for review.
+    Not yet built.", which now contradicts the stories below it.
+  - product-spec.md:3 (docs/product-spec.md#L3) still says "Awaiting build-plan
+    approval."
+  - app-roles.md:4 (docs/app-roles.md#L4) and jobs-to-be-done.md:4
+    (docs/jobs-to-be-done.md#L4) still say "Draft for review."
+
+  Reviewers will read these, so the first two especially are worth fixing.
+
+  Do you want me to update the status headers in user-stories.md and
+  product-spec.md (and app-roles.md and jobs-to-be-done.md, if you count them as
+  approved) and commit that?
+
+❯ Yes, update all four status headers and commit
+
+  Ran 2 shell commands (ctrl+o to expand)
+⏺ I've updated all four status headers and committed them as eb3559f; the
+  working tree is clean.
+
+  ┌──────────────────────────────────┬──────────────────────────────────────┐
+  │             Document             │              New status              │
+  ├──────────────────────────────────┼──────────────────────────────────────┤
+  │                                  │ Approved. The v1 stories (S-1 to     │
+  │ user-stories.md                  │ S-12) are built and verified in the  │
+  │ (docs/user-stories.md#L4)        │ browser. The Later stories (S-13 to  │
+  │                                  │ S-17) are not built.                 │
+  ├──────────────────────────────────┼──────────────────────────────────────┤
+  │ product-spec.md                  │ v0.2, approved. Scope decisions D1   │
+  │ (docs/product-spec.md#L3)        │ to D8 agreed (Section 11). Version 1 │
+  │                                  │  has been built to this spec.        │
+  ├──────────────────────────────────┼──────────────────────────────────────┤
+  │ app-roles.md                     │ Approved                             │
+  │ (docs/app-roles.md#L4)           │                                      │
+  ├──────────────────────────────────┼──────────────────────────────────────┤
+  │ jobs-to-be-done.md               │ Approved                             │
+  │ (docs/jobs-to-be-done.md#L4)     │                                      │
+  └──────────────────────────────────┴──────────────────────────────────────┘
+
+  Only those four lines changed. I kept the spec at v0.2 because none of its
+  content changed.
+
+  The spec still has three sentences that describe the other documents as not
+  yet written. These are wording only and change no rules:
+  - product-spec.md:4 (docs/product-spec.md#L4) says the other documents "will
+    be written from it once the scope is approved."
+  - product-spec.md:203 (docs/product-spec.md#L203), the end of Section 10, says
+    "We will write those after you approve this scope."
+  - product-spec.md:222 (docs/product-spec.md#L222), Section 12 "Next step",
+    says they "are written next".
+
+  Should I update those three sentences in product-spec.md to say the documents
+  now exist, and commit that?
+
+❯ Yes, please update those three sentences in product-spec.md so they reflect
+  that app-roles.md, jobs-to-be-done.md, and user-stories.md now exist and v1
+  is built, then commit the change
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The Section 12 heading is "Next step". So that it still makes sense without
+  renaming the heading, I'll end the new sentence by pointing to the Later
+  stories as the next work:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ I've rewritten the three sentences in product-spec.md and committed the change
+  as df7e909. Only those three lines changed, and the working tree is clean.
+
+  - Purpose (line 4) (docs/product-spec.md#L4): now says version 1 has been
+    built against the spec, and that app-roles.md, jobs-to-be-done.md and
+    user-stories.md were written from it after the scope was approved.
+  - End of Section 10 (docs/product-spec.md#L203): now says all three documents
+    were written after this scope was approved, each reviewed before the next
+    began.
+  - Section 12, "Next step" (docs/product-spec.md#L222): now says the three
+    documents are written and approved, and the v1 stories (S-1 to S-12) are
+    built and checked in the browser. To keep the "Next step" heading accurate,
+    it adds that any further work starts from the Later stories (S-13 to S-17)
+    in user-stories.md.
+
+  I searched all four documents for leftover wording like "will be written",
+  "written next", "not yet built" and "awaiting". The only match left is
+  "returned-and-awaiting-inspection" in the definition of unsellable stock,
+  which is correct as it stands.
+
+❯ add a README with setup and run instructions
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Write(README.md)
+  ⎿  Wrote 88 lines to README.md
+       1 # Retail Reorder Quantity Calculator
+       2
+       3 A small web app that answers one question for a retail planner:
+         **given what we expect to sell, what we can sell today and what
+         is already on the way, how many more units of this product shoul
+         d we order?**
+       4
+       5 You enter the figures for one product and the app shows the reco
+         mmended order quantity. It also shows the steps behind it and a
+         plain-language explanation. The result updates as you type. Ever
+     … +84 lines (~4 KB) (ctrl+o to expand)
+
+⏺ Written for: reviewers of the take-home, and anyone cloning the repo to run
+  it.
+
+  I added README.md. It covers:
+  - what the app does
+  - requirements (Node 20.19 or newer)
+  - how to install and run it, in dev mode and as a production build
+  - the Base case to try, which ends at "Recommended order: 72 units (6 cartons
+    of 12)"
+  - the four check commands
+  - what each module in src/lib/reorder/ does
+  - a short explanation of how the app avoids floating-point errors, so 0.07 ×
+    100 orders 7, not 8
+  - links to the four product documents
+
+  I checked each claim against the code: the commands exist in package.json, the
+  test name quoted is a real test, and the file paths are correct.
+
+  I haven't committed it yet. Do you want me to commit the README?
+
+❯ Yes, commit the README
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ I've committed the README as a744453, and there are no uncommitted changes.
+
+  The project history now has nine commits: the scaffold, the four build steps
+  (engine, schema, explanation text, page), three updates to the product
+  documents, and the README.
