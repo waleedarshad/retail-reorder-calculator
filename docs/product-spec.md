@@ -1,7 +1,7 @@
 # Product Spec: Retail Reorder Quantity Calculator
 
 **Status:** v0.2, approved. Scope decisions D1 to D8 agreed (Section 11). Version 1 has been built to this spec.
-**Purpose of this document:** A plain-English reference for what we are building and why. An operations or purchasing person should be able to read it and tell us whether the calculator makes sense. We will build against it, and the App Roles, Jobs To Be Done and User Stories documents will be written from it once the scope is approved.
+**Purpose of this document:** A plain-English reference for what we are building and why. An operations or purchasing person should be able to read it and tell us whether the calculator makes sense. Version 1 has been built against it, and the App Roles, Jobs To Be Done and User Stories documents (`app-roles.md`, `jobs-to-be-done.md`, `user-stories.md`) were written from it after the scope was approved.
 
 ---
 
@@ -200,7 +200,7 @@ In the order the assignment requires:
 2. **Jobs To Be Done**: from Section 3. Written without mentioning the app, a screen or a button.
 3. **User Stories with Acceptance Criteria**: from Sections 4 to 8. Each story names the job it serves, and each has a status (Implemented or Not implemented) and testable Given/When/Then criteria, including error and boundary cases.
 
-We will write those after you approve this scope.
+All three were written after this scope was approved, each reviewed before the next began.
 
 ## 11. Decisions (agreed)
 
@@ -219,4 +219,4 @@ All eight open decisions were settled by taking the suggested option. These are 
 
 ## 12. Next step
 
-App Roles, Jobs To Be Done, and User Stories with Acceptance Criteria are written next, in that order, each reviewed before the next begins.
+App Roles, Jobs To Be Done, and User Stories with Acceptance Criteria have been written and approved, and the v1 stories (S-1 to S-12) are built and verified in the browser. Any further work starts from the Later stories (S-13 to S-17) in `user-stories.md`.
