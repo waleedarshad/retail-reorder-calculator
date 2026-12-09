@@ -8,7 +8,7 @@ Each story names the job it serves, and each job belongs to a role. A story that
 
 ## How to read the status
 
-Status describes **what the app does today**. Nothing has been built yet, so **every story is "Not implemented"** at this point. After the app is built and each criterion has been checked in the browser, the status of each story is updated to match what was actually seen. A story is marked "Implemented" only if every one of its criteria passed.
+Status describes **what the app does today**. A story is marked "Implemented" only if every one of its criteria passed when checked in the browser. All twelve v1 stories (S-1 to S-12) have been built, and every criterion was checked in the running app, both by automated browser checks and by hand, so each is marked **"Implemented"**. The five "Later" stories (S-13 to S-17) have not been built and stay **"Not implemented"**.
 
 Each story also has a **Planned for** field: **v1** (we intend to build and verify it) or **Later** (a direction we are not building in this version).
 
@@ -50,7 +50,7 @@ To avoid repeating the same numbers, the criteria refer to this "Base case": the
 
 ## S-1: Get a recommended order quantity
 
-**Serves:** J-1, J-9  |  **Role:** Inventory Planner or Store or Warehouse Manager  |  **Planned for:** v1  |  **Status:** Not implemented
+**Serves:** J-1, J-9  |  **Role:** Inventory Planner or Store or Warehouse Manager  |  **Planned for:** v1  |  **Status:** Implemented
 
 As an Inventory Planner or Store or Warehouse Manager, I want to enter what we expect to sell, what we have and what is on the way, and see how many more units to order, so that I can keep the product in stock without over-buying.
 
@@ -60,7 +60,7 @@ As an Inventory Planner or Store or Warehouse Manager, I want to enter what we e
 
 ## S-2: Know when no order is needed
 
-**Serves:** J-1, J-7  |  **Role:** Inventory Planner or Store or Warehouse Manager  |  **Planned for:** v1  |  **Status:** Not implemented
+**Serves:** J-1, J-7  |  **Role:** Inventory Planner or Store or Warehouse Manager  |  **Planned for:** v1  |  **Status:** Implemented
 
 As an Inventory Planner or Store or Warehouse Manager, I want to be told clearly when I have enough stock, so that I do not order units I do not need.
 
@@ -71,7 +71,7 @@ As an Inventory Planner or Store or Warehouse Manager, I want to be told clearly
 
 ## S-3: Do a quick check with the figures I know
 
-**Serves:** J-9  |  **Role:** Store or Warehouse Manager  |  **Planned for:** v1  |  **Status:** Not implemented
+**Serves:** J-9  |  **Role:** Store or Warehouse Manager  |  **Planned for:** v1  |  **Status:** Implemented
 
 As a Store or Warehouse Manager, I want to get a sensible quantity by entering only the few figures I know, so that I can keep a product stocked when the planner is away.
 
@@ -83,7 +83,7 @@ As a Store or Warehouse Manager, I want to get a sensible quantity by entering o
 
 ## S-4: See how much stock I can actually sell
 
-**Serves:** J-7, J-8  |  **Role:** Store or Warehouse Manager (also useful to the Inventory Planner)  |  **Planned for:** v1  |  **Status:** Not implemented
+**Serves:** J-7, J-8  |  **Role:** Store or Warehouse Manager (also useful to the Inventory Planner)  |  **Planned for:** v1  |  **Status:** Implemented
 
 As a Store or Warehouse Manager, I want to see how much of the stock on hand I can actually sell, so that I see the real position and not the physical count.
 
@@ -96,7 +96,7 @@ As a Store or Warehouse Manager, I want to see how much of the stock on hand I c
 
 ## S-5: Know which incoming orders count
 
-**Serves:** J-2  |  **Role:** Inventory Planner  |  **Planned for:** v1  |  **Status:** Not implemented
+**Serves:** J-2  |  **Role:** Inventory Planner  |  **Planned for:** v1  |  **Status:** Implemented
 
 As an Inventory Planner, I want to see which incoming orders are counted toward the answer and which are left out, with the reason, so that I do not buy stock that is already on the way and do not rely on stock that may not arrive in time.
 
@@ -108,7 +108,7 @@ As an Inventory Planner, I want to see which incoming orders are counted toward 
 
 ## S-6: Add, change and remove incoming order lines
 
-**Serves:** J-2  |  **Role:** Inventory Planner  |  **Planned for:** v1  |  **Status:** Not implemented
+**Serves:** J-2  |  **Role:** Inventory Planner  |  **Planned for:** v1  |  **Status:** Implemented
 
 As an Inventory Planner, I want to list the orders I already have with the supplier and change them as I learn more, so that the answer always matches what is actually on the way.
 
@@ -124,7 +124,7 @@ As an Inventory Planner, I want to list the orders I already have with the suppl
 
 ## S-7: Fit the order to the supplier's pack size and minimum
 
-**Serves:** J-4  |  **Role:** Inventory Planner  |  **Planned for:** v1  |  **Status:** Not implemented
+**Serves:** J-4  |  **Role:** Inventory Planner  |  **Planned for:** v1  |  **Status:** Implemented
 
 As an Inventory Planner, I want the recommended quantity to respect the supplier's pack size and minimum order, so that I can place an order the supplier will accept without redoing the sums.
 
@@ -136,7 +136,7 @@ As an Inventory Planner, I want the recommended quantity to respect the supplier
 
 ## S-8: See the working behind the number
 
-**Serves:** J-3, J-8  |  **Role:** Inventory Planner or Store or Warehouse Manager  |  **Planned for:** v1  |  **Status:** Not implemented
+**Serves:** J-3, J-8  |  **Role:** Inventory Planner or Store or Warehouse Manager  |  **Planned for:** v1  |  **Status:** Implemented
 
 As an Inventory Planner or Store or Warehouse Manager, I want to see how the recommended quantity was reached in plain language, so that I can defend it or check it against what I see.
 
@@ -148,7 +148,7 @@ As an Inventory Planner or Store or Warehouse Manager, I want to see how the rec
 
 ## S-9: See how different assumptions change the order
 
-**Serves:** J-5  |  **Role:** Inventory Planner  |  **Planned for:** v1  |  **Status:** Not implemented
+**Serves:** J-5  |  **Role:** Inventory Planner  |  **Planned for:** v1  |  **Status:** Implemented
 
 As an Inventory Planner, I want to change an assumption and see the order update straight away, so that I can decide how much risk of running short I am willing to carry.
 
@@ -159,7 +159,7 @@ As an Inventory Planner, I want to change an assumption and see the order update
 
 ## S-10: Be told when a figure cannot be right
 
-**Serves:** J-6  |  **Role:** Inventory Planner (the same protection applies to the Store or Warehouse Manager in J-9)  |  **Planned for:** v1  |  **Status:** Not implemented
+**Serves:** J-6  |  **Role:** Inventory Planner (the same protection applies to the Store or Warehouse Manager in J-9)  |  **Planned for:** v1  |  **Status:** Implemented
 
 As an Inventory Planner, I want to be told right away when a figure cannot be right, so that a typing or copying mistake never decides how much I buy.
 
@@ -175,7 +175,7 @@ As an Inventory Planner, I want to be told right away when a figure cannot be ri
 
 ## S-11: Recover after a mistake
 
-**Serves:** J-6  |  **Role:** Inventory Planner or Store or Warehouse Manager  |  **Planned for:** v1  |  **Status:** Not implemented
+**Serves:** J-6  |  **Role:** Inventory Planner or Store or Warehouse Manager  |  **Planned for:** v1  |  **Status:** Implemented
 
 As an Inventory Planner or Store or Warehouse Manager, I want to correct a bad value and carry on from where I was, so that one slip does not make me start again or leave me looking at an old answer.
 
@@ -187,7 +187,7 @@ As an Inventory Planner or Store or Warehouse Manager, I want to correct a bad v
 
 ## S-12: Handle very large and very small numbers
 
-**Serves:** J-1, J-6  |  **Role:** Inventory Planner or Store or Warehouse Manager  |  **Planned for:** v1  |  **Status:** Not implemented
+**Serves:** J-1, J-6  |  **Role:** Inventory Planner or Store or Warehouse Manager  |  **Planned for:** v1  |  **Status:** Implemented
 
 As an Inventory Planner or Store or Warehouse Manager, I want the answer to stay correct at the extremes, so that I can trust it for unusual products.
 
